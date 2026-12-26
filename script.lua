@@ -1,202 +1,171 @@
-local Hub = {Running = true, Conns = {}, Tween = nil, Config = {AutoFarm = false, BringMobs = true, AutoHaki = true, FastAttack = true, Weapon = "Melee", TweenSpeed = 280, AutoStats = false, StatMelee = true, StatDefense = true, StatSword = false, StatFruit = false, AutoEvent = false}}
+-- COPY TỪ DÒNG NÀY ĐẾN HẾT
+local Hub={Running=true,Conns={},Tween=nil,Cfg={AutoFarm=false,AutoBoss=false,BringMobs=true,AutoHaki=true,AutoKen=false,FastAttack=true,Weapon="Melee",FarmDist=14,TweenSpeed=280,AutoEventGift=false,AutoEventCandy=false,AutoChest=false,AutoFruit=false,EspPlayer=false,EspFruit=false,AutoStats=false,StMelee=true,StDef=true,StSword=false,StFruit=false,WalkSpeed=16,JumpPower=50,CustomMove=false}}
+local function Svc(n) local ok,s=pcall(function() local r=game:GetService(n) return (type(cloneref)=="function") and cloneref(r) or r end) return ok and s or game:GetService(n) end
+local Players,RunService,TweenService,ReplicatedStorage,VirtualUser,TeleportService=Svc("Players"),Svc("RunService"),Svc("TweenService"),Svc("ReplicatedStorage"),Svc("VirtualUser"),Svc("TeleportService")
+local LP=Players.LocalPlayer
+local function SafeGui() if type(gethui)=="function" then local ok,h=pcall(gethui) if ok and h then return h end end local c=Svc("CoreGui") local ok=pcall(function() local f=Instance.new("Folder",c) f:Destroy() end) return ok and c or LP:WaitForChild("PlayerGui") end
+local SetLog=function(_) end
+local function GetChar() local c=LP.Character if not c then return nil,nil,nil end return c,c:FindFirstChildOfClass("Humanoid"),c:FindFirstChild("HumanoidRootPart") end
+local function StopTw() if Hub.Tween then pcall(function() Hub.Tween:Cancel() end) Hub.Tween=nil end end
+local function FlyTo(cf,cb) local _,hum,root=GetChar() if not root or not hum or hum.Health<=0 then return end StopTw() local d=(cf.Position-root.Position).Magnitude if d<6 then root.CFrame=cf if cb then cb() end return end local t=TweenService:Create(root,TweenInfo.new(math.clamp(d/Hub.Cfg.TweenSpeed,0.1,35),Enum.EasingStyle.Linear),{CFrame=cf}) Hub.Tween=t t:Play() local cn cn=t.Completed:Connect(function(st) if cn then cn:Disconnect() end if Hub.Tween==t then Hub.Tween=nil end if st==Enum.PlaybackState.Completed and cb then cb() end end) end
 
-local function GetSvc(n) local ok, s = pcall(function() local r = game:GetService(n) return (type(cloneref)=="function") and cloneref(r) or r end) return ok and s or game:GetService(n) end
-local Players, RunService, TweenService, ReplicatedStorage, VirtualUser = GetSvc("Players"), GetSvc("RunService"), GetSvc("TweenService"), GetSvc("ReplicatedStorage"), GetSvc("VirtualUser")
-local LP = Players.LocalPlayer
+local NetAtk,NetHit=nil,nil
+pcall(function() local net=ReplicatedStorage:FindFirstChild("Modules") and ReplicatedStorage.Modules:FindFirstChild("Net") if net then NetAtk=net:FindFirstChild("RE/RegisterAttack") NetHit=net:FindFirstChild("RE/RegisterHit") end end)
 
-local function GetSafeGui()
-    if type(gethui)=="function" then local ok, h = pcall(gethui) if ok and h then return h end end
-    local core = GetSvc("CoreGui")
-    local ok = pcall(function() local t = Instance.new("Folder", core) t:Destroy() end)
-    return ok and core or LP:WaitForChild("PlayerGui")
-end
-
-local StatusText = function(_) end
-local function GetChar() local c = LP.Character if not c then return nil, nil, nil end return c, c:FindFirstChildOfClass("Humanoid"), c:FindFirstChild("HumanoidRootPart") end
-local function StopTween() if Hub.Tween then pcall(function() Hub.Tween:Cancel() end) Hub.Tween = nil end end
-
-local function FlyTo(targetCF, cb)
-    local _, hum, root = GetChar()
-    if not root or not hum or hum.Health <= 0 then return end
-    StopTween()
-    local dist = (targetCF.Position - root.Position).Magnitude
-    if dist < 6 then root.CFrame = targetCF if cb then cb() end return end
-    local t = TweenService:Create(root, TweenInfo.new(math.clamp(dist / Hub.Config.TweenSpeed, 0.1, 35), Enum.EasingStyle.Linear), {CFrame = targetCF})
-    Hub.Tween = t t:Play()
-    local c c = t.Completed:Connect(function(st) if c then c:Disconnect() end if Hub.Tween == t then Hub.Tween = nil end if st == Enum.PlaybackState.Completed and cb then cb() end end)
-end
-
-local function CheckHaki() if Hub.Config.AutoHaki and LP.Character and not LP.Character:FindFirstChild("HasBuso") then pcall(function() ReplicatedStorage.Remotes.CommF_:InvokeServer("Buso") end) end end
-local function EquipWeapon()
-    local char, hum = GetChar() if not char or not hum then return end
-    local cur = char:FindFirstChildOfClass("Tool") if cur and cur.ToolTip == Hub.Config.Weapon then return end
-    for _, tool in ipairs(LP.Backpack:GetChildren()) do if tool:IsA("Tool") and tool.ToolTip == Hub.Config.Weapon then pcall(function() hum:EquipTool(tool) end) break end end
-end
-
-local function BringNearbyMobs(targetMob)
-    if not Hub.Config.BringMobs or not targetMob then return end
-    local tRoot = targetMob:FindFirstChild("HumanoidRootPart") if not tRoot then return end
-    for _, mob in ipairs(workspace.Enemies:GetChildren()) do
-        if mob ~= targetMob and mob.Name == targetMob.Name then
-            local mHum, mRoot = mob:FindFirstChildOfClass("Humanoid"), mob:FindFirstChild("HumanoidRootPart")
-            if mHum and mRoot and mHum.Health > 0 and (mRoot.Position - tRoot.Position).Magnitude <= 220 then
-                pcall(function() mRoot.CFrame = tRoot.CFrame mRoot.CanCollide = false mRoot.AssemblyLinearVelocity = Vector3.zero mHum.WalkSpeed = 0 end)
+local function PerformAttack(mob)
+    local char,_,root=GetChar() if not char or not root then return end
+    local tool=char:FindFirstChildOfClass("Tool") if not tool then return end
+    pcall(function() tool:Activate() end)
+    if NetAtk and NetHit and mob then
+        pcall(function()
+            local mr=mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChild("Head")
+            if mr then
+                NetAtk:FireServer(0)
+                local hits={}
+                for _,m in ipairs(workspace.Enemies:GetChildren()) do
+                    local r,h=m:FindFirstChild("HumanoidRootPart"),m:FindFirstChildOfClass("Humanoid")
+                    if r and h and h.Health>0 and (r.Position-root.Position).Magnitude<=65 then table.insert(hits,{m,r}) end
+                end
+                if #hits>0 then NetHit:FireServer(mr,hits) end
             end
+        end)
+    end
+    pcall(function() VirtualUser:CaptureController() VirtualUser:ClickButton1(Vector2.new(999,500)) end)
+end
+
+local function EquipWeapon() local char,hum=GetChar() if not char or not hum then return end local cur=char:FindFirstChildOfClass("Tool") if cur and cur.ToolTip==Hub.Cfg.Weapon then return end for _,t in ipairs(LP.Backpack:GetChildren()) do if t:IsA("Tool") and t.ToolTip==Hub.Cfg.Weapon then pcall(function() hum:EquipTool(t) end) break end end end
+local function CheckHaki() local c=LP.Character if not c then return end if Hub.Cfg.AutoHaki and not c:FindFirstChild("HasBuso") then pcall(function() ReplicatedStorage.Remotes.CommF_:InvokeServer("Buso") end) end if Hub.Cfg.AutoKen then pcall(function() ReplicatedStorage.Remotes.CommE:FireServer("Ken",true) end) end end
+local function BringMobs(tg) if not Hub.Cfg.BringMobs or not tg then return end local tr=tg:FindFirstChild("HumanoidRootPart") if not tr then return end for _,m in ipairs(workspace.Enemies:GetChildren()) do if m~=tg and m.Name==tg.Name then local mh,mr=m:FindFirstChildOfClass("Humanoid"),m:FindFirstChild("HumanoidRootPart") if mh and mr and mh.Health>0 and (mr.Position-tr.Position).Magnitude<=250 then pcall(function() mr.CFrame=tr.CFrame mr.CanCollide=false mr.AssemblyLinearVelocity=Vector3.zero mh.WalkSpeed=0 end) end end end end
+local function FindMob(boss,flt) local _,_,root=GetChar() if not root then return nil end local best,minD=nil,math.huge for _,m in ipairs(workspace.Enemies:GetChildren()) do local mh,mr=m:FindFirstChildOfClass("Humanoid"),m:FindFirstChild("HumanoidRootPart") if mh and mr and mh.Health>0 then local ok=true if boss and not m.Name:find("%[Boss%]") and mh.MaxHealth<25000 then ok=false end if flt and not m.Name:lower():find(flt:lower(),1,true) then ok=false end if ok then local d=(mr.Position-root.Position).Magnitude if d<minD then minD,best=d,m end end end end return best end
+
+table.insert(Hub.Conns,RunService.Stepped:Connect(function()
+    if not Hub.Running then return end
+    local c,hum=GetChar()
+    if c and hum then
+        if Hub.Cfg.CustomMove then hum.WalkSpeed=Hub.Cfg.WalkSpeed hum.JumpPower=Hub.Cfg.JumpPower end
+        if Hub.Cfg.AutoFarm or Hub.Cfg.AutoBoss or Hub.Cfg.AutoEventGift or Hub.Cfg.AutoEventCandy or Hub.Cfg.AutoChest or Hub.Cfg.AutoFruit or Hub.Tween~=nil then
+            for _,p in ipairs(c:GetDescendants()) do if p:IsA("BasePart") and p.CanCollide then p.CanCollide=false end end
         end
-    end
-end
-
-local function GetNearestMob()
-    local _, _, root = GetChar() if not root then return nil end
-    local best, dist = nil, math.huge
-    for _, m in ipairs(workspace.Enemies:GetChildren()) do
-        local h, r = m:FindFirstChildOfClass("Humanoid"), m:FindFirstChild("HumanoidRootPart")
-        if h and r and h.Health > 0 then local d = (r.Position - root.Position).Magnitude if d < dist then dist, best = d, m end end
-    end
-    return best
-end
-
-local AttackCtrl = nil
-pcall(function() local cf = LP.PlayerScripts:FindFirstChild("CombatFramework") if cf and type(debug)=="table" and type(debug.getupvalues)=="function" then AttackCtrl = debug.getupvalues(require(cf))[2] end end)
-
-local function DoAttack()
-    local ok = false
-    if AttackCtrl and AttackCtrl.activeController then
-        pcall(function() local ac = AttackCtrl.activeController ac.timeToNextAttack = 0 ac.hitboxMagnitude = 65 ac.increment = 3 ac:attack() ok = true end)
-    end
-    if not ok then pcall(function() VirtualUser:CaptureController() VirtualUser:Button1Down(Vector2.new(999, 500)) end) end
-end
-
-table.insert(Hub.Conns, RunService.Stepped:Connect(function()
-    if Hub.Running and (Hub.Config.AutoFarm or Hub.Config.AutoEvent or Hub.Tween ~= nil) and LP.Character then
-        for _, p in ipairs(LP.Character:GetDescendants()) do if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end end
     end
 end))
-
-task.spawn(function() while Hub.Running do if (Hub.Config.AutoFarm or Hub.Config.AutoEvent) and Hub.Config.FastAttack then DoAttack() end task.wait(0.12) end end)
+table.insert(Hub.Conns,LP.Idled:Connect(function() pcall(function() VirtualUser:CaptureController() VirtualUser:ClickButton2(Vector2.new()) end) end))
 
 task.spawn(function()
     while Hub.Running do
-        if Hub.Config.AutoFarm then
-            local _, hum, root = GetChar()
-            if hum and root and hum.Health > 0 then
-                CheckHaki()
-                local mob = GetNearestMob()
-                if mob then
-                    local mRoot, mHum = mob:FindFirstChild("HumanoidRootPart"), mob:FindFirstChildOfClass("Humanoid")
-                    if mRoot and mHum and mHum.Health > 0 then
-                        EquipWeapon() BringNearbyMobs(mob)
-                        local farmCF = CFrame.new(mRoot.Position + Vector3.new(0, 14, 0)) * CFrame.Angles(math.rad(-90), 0, 0)
-                        if (farmCF.Position - root.Position).Magnitude > 25 then StatusText("Đang bay tới: " .. mob.Name) FlyTo(farmCF)
-                        else StopTween() root.CFrame = farmCF root.AssemblyLinearVelocity = Vector3.zero StatusText("Đang đánh & gom: " .. mob.Name) end
-                    end
-                else StatusText("Đang tìm quái xung quanh...") end
+        local _,hum,root=GetChar()
+        if hum and root and hum.Health>0 then
+            if Hub.Cfg.AutoEventGift then
+                local g=nil for _,o in ipairs(workspace:GetDescendants()) do if o:IsA("BasePart") and (o.Name:lower():find("present") or o.Name:lower():find("gift")) then g=o break end end
+                if g then SetLog("Đang nhặt Hộp Quà Sự Kiện!") FlyTo(g.CFrame) task.wait(0.3) continue end
+            end
+            if Hub.Cfg.AutoFruit then
+                local fr=nil for _,o in ipairs(workspace:GetChildren()) do if o:IsA("Tool") or (o:IsA("Model") and o.Name:find("Fruit")) then local h=o:FindFirstChild("Handle") or o:FindFirstChildWhichIsA("BasePart") if h then fr=h break end end end
+                if fr then SetLog("Phát hiện Trái Ác Quỷ!") FlyTo(fr.CFrame) task.wait(0.3) continue end
+            end
+            if Hub.Cfg.AutoChest then
+                local ch,md=nil,math.huge for _,o in ipairs(workspace:GetDescendants()) do if o:IsA("BasePart") and o.Name:find("Chest") and o:FindFirstChild("TouchInterest") then local d=(o.Position-root.Position).Magnitude if d<md then md,ch=d,o end end end
+                if ch then SetLog("Nhặt rương ("..math.floor(md).."m)") FlyTo(ch.CFrame) task.wait(0.25) continue end
+            end
+            local tg=nil
+            if Hub.Cfg.AutoEventCandy then tg=FindMob(false,"Candy") or FindMob(false,"Cookie") or FindMob(false,"Snow") or FindMob(false)
+            elseif Hub.Cfg.AutoBoss then tg=FindMob(true)
+            elseif Hub.Cfg.AutoFarm then tg=FindMob(false) end
+            if tg then
+                local mr,mh=tg:FindFirstChild("HumanoidRootPart"),tg:FindFirstChildOfClass("Humanoid")
+                if mr and mh and mh.Health>0 then
+                    CheckHaki() EquipWeapon() BringMobs(tg)
+                    local cf=CFrame.new(mr.Position+Vector3.new(0,Hub.Cfg.FarmDist,0))*CFrame.Angles(math.rad(-90),0,0)
+                    if (cf.Position-root.Position).Magnitude>28 then SetLog("Đang bay tới: "..tg.Name) FlyTo(cf)
+                    else StopTw() root.CFrame=cf root.AssemblyLinearVelocity=Vector3.zero SetLog("Đang đánh: "..tg.Name) if Hub.Cfg.FastAttack then PerformAttack(tg) end end
+                end
             end
         end
-        task.wait(0.15)
+        task.wait(0.1)
     end
 end)
 
+task.spawn(function() while Hub.Running do if Hub.Cfg.AutoStats then pcall(function() local pts=LP:FindFirstChild("Data") and LP.Data:FindFirstChild("Points") if pts and pts.Value>0 then local r=ReplicatedStorage.Remotes.CommF_ if Hub.Cfg.StMelee then r:InvokeServer("AddPoint","Melee",1) end if Hub.Cfg.StDef then r:InvokeServer("AddPoint","Defense",1) end if Hub.Cfg.StSword then r:InvokeServer("AddPoint","Sword",1) end if Hub.Cfg.StFruit then r:InvokeServer("AddPoint","Demon Fruit",1) end end end) end task.wait(0.4) end end)
+
+local EspFolder=Instance.new("Folder") EspFolder.Name="CdevESP" pcall(function() EspFolder.Parent=SafeGui() end)
 task.spawn(function()
     while Hub.Running do
-        if Hub.Config.AutoStats then
-            pcall(function()
-                local pts = LP:FindFirstChild("Data") and LP.Data:FindFirstChild("Points")
-                if pts and pts.Value > 0 then
-                    local r = ReplicatedStorage.Remotes.CommF_
-                    if Hub.Config.StatMelee then r:InvokeServer("AddPoint", "Melee", 1) end
-                    if Hub.Config.StatDefense then r:InvokeServer("AddPoint", "Defense", 1) end
-                    if Hub.Config.StatSword then r:InvokeServer("AddPoint", "Sword", 1) end
-                    if Hub.Config.StatFruit then r:InvokeServer("AddPoint", "Demon Fruit", 1) end
-                end
-            end)
-        end
-        task.wait(0.5)
+        EspFolder:ClearAllChildren()
+        if Hub.Cfg.EspPlayer then for _,p in ipairs(Players:GetPlayers()) do if p~=LP and p.Character then local hl=Instance.new("Highlight",EspFolder) hl.Adornee=p.Character hl.FillColor=Color3.fromRGB(255,70,70) end end end
+        if Hub.Cfg.EspFruit then for _,o in ipairs(workspace:GetChildren()) do if o:IsA("Tool") or (o:IsA("Model") and o.Name:find("Fruit")) then local hl=Instance.new("Highlight",EspFolder) hl.Adornee=o hl.FillColor=Color3.fromRGB(255,220,40) end end end
+        task.wait(1.5)
     end
 end)
 
-task.spawn(function() while Hub.Running do if Hub.Config.AutoEvent then StatusText("Đang chạy chế độ Sự Kiện...") end task.wait(0.3) end end)
-
-local Islands = {
-    {"[S1] Đảo Khởi Đầu", Vector3.new(1041, 16, 1425)}, {"[S1] Đảo Khỉ", Vector3.new(-1612, 36, 149)},
-    {"[S1] Sa Mạc", Vector3.new(944, 20, 4373)}, {"[S1] Đảo Tuyết", Vector3.new(1198, 27, -1211)},
-    {"[S1] Tổng Bộ Hải Quân", Vector3.new(-4855, 20, 4262)}, {"[S1] Đảo Trời", Vector3.new(-4970, 717, -2622)},
-    {"[S1] Nhà Tù", Vector3.new(4854, 5, 740)}, {"[S1] Đảo Dung Nham", Vector3.new(-5231, 8, 8467)},
-    {"[S2] Vương Quốc Hoa Hồng", Vector3.new(-385, 73, 297)}, {"[S2] Khu Vực Xanh", Vector3.new(-2448, 73, -3210)},
-    {"[S2] Nghĩa Địa", Vector3.new(-5411, 48, -721)}, {"[S2] Đảo Nóng Lạnh", Vector3.new(-5924, 15, -5097)},
-    {"[S3] Cảng Thành Phố", Vector3.new(-290, 44, 5368)}, {"[S3] Đảo Hydra", Vector3.new(5229, 603, 345)},
-    {"[S3] Lâu Đài Trên Biển", Vector3.new(-5075, 314, -3150)}, {"[S3] Đảo Bánh", Vector3.new(-2092, 38, -10185)}
+local Islands={
+    {"[S1] Đảo Khởi Đầu",Vector3.new(1041,16,1425)},{"[S1] Đảo Khỉ",Vector3.new(-1612,36,149)},{"[S1] Làng Hải Tặc",Vector3.new(-1141,4,3826)},
+    {"[S1] Sa Mạc",Vector3.new(944,20,4373)},{"[S1] Đảo Tuyết",Vector3.new(1198,27,-1211)},{"[S1] Tổng Bộ",Vector3.new(-4855,20,4262)},
+    {"[S1] Đảo Trời",Vector3.new(-4970,717,-2622)},{"[S1] Nhà Tù",Vector3.new(4854,5,740)},{"[S1] Dung Nham",Vector3.new(-5231,8,8467)},
+    {"[S2] Cafe (Hoa Hồng)",Vector3.new(-385,73,297)},{"[S2] Green Zone",Vector3.new(-2448,73,-3210)},{"[S2] Nghĩa Địa",Vector3.new(-5411,48,-721)},
+{"[S2] Nóng Lạnh",Vector3.new(-5924,15,-5097)},{"[S2] Lâu Đài Băng",Vector3.new(5448,28,-6219)},{"[S3] Cảng",Vector3.new(-290,44,5368)},
+{"[S3] Đảo Hydra",Vector3.new(5229,603,345)},{"[S3] Cây Đại Thụ",Vector3.new(2251,25,-6473)},{"[S3] Lâu Đài Biển",Vector3.new(-5075,314,-3150)},
+{"[S3] Đảo Bánh",Vector3.new(-2092,38,-10185)},{"[S3] Đảo Kẹo (Event)",Vector3.new(-1060,65,-14250)}
 }
-
-local function BuildHubUI()
-    local parent = GetSafeGui()
-    if parent:FindFirstChild("CustomVNHub") then parent.CustomVNHub:Destroy() end
-    local sg = Instance.new("ScreenGui", parent) sg.Name = "CustomVNHub" sg.ResetOnSpawn = false
-
-    local ToggleIcon = Instance.new("TextButton", sg)
-    ToggleIcon.Size = UDim2.new(0, 44, 0, 44) ToggleIcon.Position = UDim2.new(0, 15, 0.35, 0) ToggleIcon.BackgroundColor3 = Color3.fromRGB(30, 110, 230)
-    ToggleIcon.Text = "HUB" ToggleIcon.TextColor3 = Color3.new(1, 1, 1) ToggleIcon.Font = Enum.Font.GothamBold ToggleIcon.TextSize = 13 ToggleIcon.Active = true ToggleIcon.Draggable = true
-    Instance.new("UICorner", ToggleIcon).CornerRadius = UDim.new(1, 0)
-
-    local Main = Instance.new("Frame", sg)
-    Main.Size = UDim2.new(0, 380, 0, 250) Main.Position = UDim2.new(0.5, -190, 0.5, -125) Main.BackgroundColor3 = Color3.fromRGB(18, 20, 26) Main.Active = true Main.Draggable = true
-    Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 10)
-    local stroke = Instance.new("UIStroke", Main) stroke.Color = Color3.fromRGB(50, 110, 220) stroke.Thickness = 1.2
-    ToggleIcon.MouseButton1Click:Connect(function() Main.Visible = not Main.Visible end)
-
-    local Header = Instance.new("Frame", Main) Header.Size = UDim2.new(1, 0, 0, 32) Header.BackgroundColor3 = Color3.fromRGB(26, 30, 40) Instance.new("UICorner", Header).CornerRadius = UDim.new(0, 10)
-    local Title = Instance.new("TextLabel", Header) Title.Size = UDim2.new(1, -90, 1, 0) Title.Position = UDim2.new(0, 10, 0, 0) Title.BackgroundTransparency = 1 Title.Text = "CDEV HUB • Blox Fruits Tiếng Việt" Title.TextColor3 = Color3.fromRGB(240, 245, 255) Title.Font = Enum.Font.GothamBold Title.TextSize = 12 Title.TextXAlignment = Enum.TextXAlignment.Left
-
-    local StopAllBtn = Instance.new("TextButton", Header) StopAllBtn.Size = UDim2.new(0, 50, 0, 22) StopAllBtn.Position = UDim2.new(1, -82, 0, 5) StopAllBtn.BackgroundColor3 = Color3.fromRGB(210, 55, 55) StopAllBtn.Text = "DỪNG" StopAllBtn.TextColor3 = Color3.new(1, 1, 1) StopAllBtn.Font = Enum.Font.GothamBold StopAllBtn.TextSize = 11 Instance.new("UICorner", StopAllBtn).CornerRadius = UDim.new(0, 5)
-  local CloseBtn = Instance.new("TextButton", Header) CloseBtn.Size = UDim2.new(0, 24, 0, 22) CloseBtn.Position = UDim2.new(1, -28, 0, 5) CloseBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 65) CloseBtn.Text = "X" CloseBtn.TextColor3 = Color3.new(1, 1, 1) CloseBtn.Font = Enum.Font.GothamBold CloseBtn.TextSize = 11 Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 5)
-local StatusBar = Instance.new("TextLabel", Main) StatusBar.Size = UDim2.new(1, -16, 0, 20) StatusBar.Position = UDim2.new(0, 8, 1, -24) StatusBar.BackgroundColor3 = Color3.fromRGB(12, 14, 18) StatusBar.Text = "Trạng thái: Sẵn sàng chiến!" StatusBar.TextColor3 = Color3.fromRGB(90, 210, 130) StatusBar.Font = Enum.Font.GothamSemibold StatusBar.TextSize = 11 Instance.new("UICorner", StatusBar).CornerRadius = UDim.new(0, 5)
-StatusText = function(t) StatusBar.Text = "Trạng thái: " .. tostring(t) end
-local TabList = Instance.new("Frame", Main) TabList.Size = UDim2.new(0, 95, 1, -64) TabList.Position = UDim2.new(0, 8, 0, 36) TabList.BackgroundColor3 = Color3.fromRGB(24, 27, 36) Instance.new("UICorner", TabList).CornerRadius = UDim.new(0, 8)
-Instance.new("UIListLayout", TabList).Padding = UDim.new(0, 4)
-local tPad = Instance.new("UIPadding", TabList) tPad.PaddingTop = UDim.new(0, 6) tPad.PaddingLeft = UDim.new(0, 5) tPad.PaddingRight = UDim.new(0, 5)
-local ContentHolder = Instance.new("Frame", Main) ContentHolder.Size = UDim2.new(1, -116, 1, -64) ContentHolder.Position = UDim2.new(0, 108, 0, 36) ContentHolder.BackgroundColor3 = Color3.fromRGB(24, 27, 36) Instance.new("UICorner", ContentHolder).CornerRadius = UDim.new(0, 8)
-local Pages, TabBtns = {}, {}
-local function CreatePage(name)
-local btn = Instance.new("TextButton", TabList) btn.Size = UDim2.new(1, 0, 0, 30) btn.BackgroundColor3 = Color3.fromRGB(34, 38, 50) btn.Text = name btn.TextColor3 = Color3.fromRGB(200, 205, 220) btn.Font = Enum.Font.GothamBold btn.TextSize = 11 Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-local page = Instance.new("ScrollingFrame", ContentHolder) page.Size = UDim2.new(1, -10, 1, -10) page.Position = UDim2.new(0, 5, 0, 5) page.BackgroundTransparency = 1 page.BorderSizePixel = 0 page.ScrollBarThickness = 4 page.Visible = false page.AutomaticCanvasSize = Enum.AutomaticSize.Y
-Instance.new("UIListLayout", page).Padding = UDim.new(0, 5)
-btn.MouseButton1Click:Connect(function()
-for _, p in pairs(Pages) do p.Visible = false end
-for _, b in pairs(TabBtns) do b.BackgroundColor3 = Color3.fromRGB(34, 38, 50) b.TextColor3 = Color3.fromRGB(200, 205, 220) end
-page.Visible = true btn.BackgroundColor3 = Color3.fromRGB(45, 115, 230) btn.TextColor3 = Color3.new(1, 1, 1)
-end)
-table.insert(Pages, page) table.insert(TabBtns, btn) return page, btn
+local function BuildUI()
+local parent=SafeGui() if parent:FindFirstChild("RealkidStyleHub") then parent.RealkidStyleHub:Destroy() end
+local sg=Instance.new("ScreenGui",parent) sg.Name="RealkidStyleHub" sg.ResetOnSpawn=false
+local OpenBtn=Instance.new("ImageButton",sg) OpenBtn.Size=UDim2.new(0,46,0,46) OpenBtn.Position=UDim2.new(0,14,0.25,0) OpenBtn.BackgroundColor3=Color3.fromRGB(20,22,30) OpenBtn.Image="rbxassetid://6031094678" OpenBtn.Active=true OpenBtn.Draggable=true
+Instance.new("UICorner",OpenBtn).CornerRadius=UDim.new(0,12) local oS=Instance.new("UIStroke",OpenBtn) oS.Color=Color3.fromRGB(0,170,255) oS.Thickness=1.5
+local Main=Instance.new("Frame",sg) Main.Size=UDim2.new(0,450,0,285) Main.Position=UDim2.new(0.5,-225,0.5,-142) Main.BackgroundColor3=Color3.fromRGB(14,16,22) Main.Active=true Main.Draggable=true
+Instance.new("UICorner",Main).CornerRadius=UDim.new(0,10) local mS=Instance.new("UIStroke",Main) mS.Color=Color3.fromRGB(45,52,72) mS.Thickness=1.2
+OpenBtn.MouseButton1Click:Connect(function() Main.Visible=not Main.Visible end)
+local Top=Instance.new("Frame",Main) Top.Size=UDim2.new(1,0,0,34) Top.BackgroundColor3=Color3.fromRGB(20,23,32) Instance.new("UICorner",Top).CornerRadius=UDim.new(0,10)
+local Title=Instance.new("TextLabel",Top) Title.Size=UDim2.new(1,-110,1,0) Title.Position=UDim2.new(0,12,0,0) Title.BackgroundTransparency=1 Title.Text="CDEV HUB • Blox Fruits V2 [VN]" Title.TextColor3=Color3.fromRGB(0,185,255) Title.Font=Enum.Font.GothamBold Title.TextSize=13 Title.TextXAlignment=Enum.TextXAlignment.Left
+local StopBtn=Instance.new("TextButton",Top) StopBtn.Size=UDim2.new(0,58,0,22) StopBtn.Position=UDim2.new(1,-92,0,6) StopBtn.BackgroundColor3=Color3.fromRGB(215,55,55) StopBtn.Text="DỪNG HẾT" StopBtn.TextColor3=Color3.new(1,1,1) StopBtn.Font=Enum.Font.GothamBold StopBtn.TextSize=10 Instance.new("UICorner",StopBtn).CornerRadius=UDim.new(0,5)
+local CloseBtn=Instance.new("TextButton",Top) CloseBtn.Size=UDim2.new(0,24,0,22) CloseBtn.Position=UDim2.new(1,-30,0,6) CloseBtn.BackgroundColor3=Color3.fromRGB(40,45,60) CloseBtn.Text="X" CloseBtn.TextColor3=Color3.new(1,1,1) CloseBtn.Font=Enum.Font.GothamBold CloseBtn.TextSize=11 Instance.new("UICorner",CloseBtn).CornerRadius=UDim.new(0,5)
+local Footer=Instance.new("TextLabel",Main) Footer.Size=UDim2.new(1,-16,0,20) Footer.Position=UDim2.new(0,8,1,-24) Footer.BackgroundColor3=Color3.fromRGB(10,12,16) Footer.Text="Trạng thái: Đã sẵn sàng chiến đấu!" Footer.TextColor3=Color3.fromRGB(80,220,140) Footer.Font=Enum.Font.GothamSemibold Footer.TextSize=11 Instance.new("UICorner",Footer).CornerRadius=UDim.new(0,5)
+SetLog=function(s) Footer.Text="Trạng thái: "..tostring(s) end
+local Side=Instance.new("ScrollingFrame",Main) Side.Size=UDim2.new(0,115,1,-66) Side.Position=UDim2.new(0,8,0,38) Side.BackgroundColor3=Color3.fromRGB(19,22,30) Side.BorderSizePixel=0 Side.ScrollBarThickness=2 Side.AutomaticCanvasSize=Enum.AutomaticSize.Y Instance.new("UICorner",Side).CornerRadius=UDim.new(0,8)
+Instance.new("UIListLayout",Side).Padding=UDim.new(0,4) local sP=Instance.new("UIPadding",Side) sP.PaddingTop=UDim.new(0,5) sP.PaddingLeft=UDim.new(0,5) sP.PaddingRight=UDim.new(0,5)
+local Body=Instance.new("Frame",Main) Body.Size=UDim2.new(1,-135,1,-66) Body.Position=UDim2.new(0,127,0,38) Body.BackgroundColor3=Color3.fromRGB(19,22,30) Instance.new("UICorner",Body).CornerRadius=UDim.new(0,8)
+local Pages,Btns,ResetToggles={},{},{}
+local function NewTab(name)
+local b=Instance.new("TextButton",Side) b.Size=UDim2.new(1,0,0,30) b.BackgroundColor3=Color3.fromRGB(28,32,44) b.Text=name b.TextColor3=Color3.fromRGB(185,195,215) b.Font=Enum.Font.GothamBold b.TextSize=11 Instance.new("UICorner",b).CornerRadius=UDim.new(0,6)
+local p=Instance.new("ScrollingFrame",Body) p.Size=UDim2.new(1,-10,1,-10) p.Position=UDim2.new(0,5,0,5) p.BackgroundTransparency=1 p.BorderSizePixel=0 p.ScrollBarThickness=4 p.Visible=false p.AutomaticCanvasSize=Enum.AutomaticSize.Y Instance.new("UIListLayout",p).Padding=UDim.new(0,5)
+b.MouseButton1Click:Connect(function() for _,pg in pairs(Pages) do pg.Visible=false end for _,bt in pairs(Btns) do bt.BackgroundColor3=Color3.fromRGB(28,32,44) bt.TextColor3=Color3.fromRGB(185,195,215) end p.Visible=true b.BackgroundColor3=Color3.fromRGB(0,145,235) b.TextColor3=Color3.new(1,1,1) end)
+table.insert(Pages,p) table.insert(Btns,b) return p,b
 end
-local function AddToggle(page, label, def, cb)
-local st = def
-local b = Instance.new("TextButton", page) b.Size = UDim2.new(1, -4, 0, 28) b.BackgroundColor3 = st and Color3.fromRGB(40, 165, 95) or Color3.fromRGB(36, 40, 52) b.Text = label .. ": " .. (st and "BẬT" or "TẮT") b.TextColor3 = Color3.new(1, 1, 1) b.Font = Enum.Font.GothamSemibold b.TextSize = 11 Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-b.MouseButton1Click:Connect(function() st = not st b.BackgroundColor3 = st and Color3.fromRGB(40, 165, 95) or Color3.fromRGB(36, 40, 52) b.Text = label .. ": " .. (st and "BẬT" or "TẮT") cb(st, b) end)
-return b
+local function NewToggle(page,text,def,cb,isAct)
+local st=def local row=Instance.new("TextButton",page) row.Size=UDim2.new(1,-4,0,30) row.BackgroundColor3=Color3.fromRGB(26,30,42) row.Text="" Instance.new("UICorner",row).CornerRadius=UDim.new(0,6)
+local lbl=Instance.new("TextLabel",row) lbl.Size=UDim2.new(1,-55,1,0) lbl.Position=UDim2.new(0,10,0,0) lbl.BackgroundTransparency=1 lbl.Text=text lbl.TextColor3=Color3.fromRGB(230,235,245) lbl.Font=Enum.Font.GothamSemibold lbl.TextSize=11 lbl.TextXAlignment=Enum.TextXAlignment.Left
+local pill=Instance.new("Frame",row) pill.Size=UDim2.new(0,38,0,18) pill.Position=UDim2.new(1,-46,0.5,-9) pill.BackgroundColor3=st and Color3.fromRGB(0,175,110) or Color3.fromRGB(55,60,75) Instance.new("UICorner",pill).CornerRadius=UDim.new(1,0)
+local dot=Instance.new("Frame",pill) dot.Size=UDim2.new(0,14,0,14) dot.Position=st and UDim2.new(1,-16,0.5,-7) or UDim2.new(0,2,0.5,-7) dot.BackgroundColor3=Color3.new(1,1,1) Instance.new("UICorner",dot).CornerRadius=UDim.new(1,0)
+local function SetS(v) st=v pill.BackgroundColor3=st and Color3.fromRGB(0,175,110) or Color3.fromRGB(55,60,75) dot.Position=st and UDim2.new(1,-16,0.5,-7) or UDim2.new(0,2,0.5,-7) cb(st) end
+row.MouseButton1Click:Connect(function() SetS(not st) end) if isAct then table.insert(ResetToggles,function() SetS(false) end) end return SetS
 end
-local pFarm, bFarmTab = CreatePage("Farm Chính")
-local pStats = CreatePage("Chỉ Số")
-local pTele = CreatePage("Dịch Chuyển")
-local pEvent = CreatePage("Sự Kiện")
-pFarm.Visible = true bFarmTab.BackgroundColor3 = Color3.fromRGB(45, 115, 230) bFarmTab.TextColor3 = Color3.new(1, 1, 1)
-local farmBtnRef = AddToggle(pFarm, "Auto Farm Quái Gần", false, function(v) Hub.Config.AutoFarm = v if not v then StopTween() StatusText("Đã tắt Auto Farm") end end)
-AddToggle(pFarm, "Gom Quái (Bring Mobs)", true, function(v) Hub.Config.BringMobs = v end)
-AddToggle(pFarm, "Tự Bật Haki Vũ Trang", true, function(v) Hub.Config.AutoHaki = v end)
-AddToggle(pFarm, "Đánh Nhanh (Fast Attack)", true, function(v) Hub.Config.FastAttack = v end)
-local wBtn = Instance.new("TextButton", pFarm) wBtn.Size = UDim2.new(1, -4, 0, 28) wBtn.BackgroundColor3 = Color3.fromRGB(50, 95, 180) wBtn.Text = "Vũ Khí Đang Chọn: Melee" wBtn.TextColor3 = Color3.new(1, 1, 1) wBtn.Font = Enum.Font.GothamBold wBtn.TextSize = 11 Instance.new("UICorner", wBtn).CornerRadius = UDim.new(0, 6)
-local weapons, wIdx = {"Melee", "Sword", "Blox Fruit"}, 1
-wBtn.MouseButton1Click:Connect(function() wIdx = (wIdx % #weapons) + 1 Hub.Config.Weapon = weapons[wIdx] wBtn.Text = "Vũ Khí Đang Chọn: " .. Hub.Config.Weapon end)
-AddToggle(pStats, "Tự Động Cộng Điểm", false, function(v) Hub.Config.AutoStats = v end)
-AddToggle(pStats, "Cộng Melee (Đấm)", true, function(v) Hub.Config.StatMelee = v end)
-AddToggle(pStats, "Cộng Defense (Máu)", true, function(v) Hub.Config.StatDefense = v end)
-AddToggle(pStats, "Cộng Sword (Kiếm)", false, function(v) Hub.Config.StatSword = v end)
-AddToggle(pStats, "Cộng Blox Fruit (Trái)", false, function(v) Hub.Config.StatFruit = v end)
-for _, isl in ipairs(Islands) do
-local ib = Instance.new("TextButton", pTele) ib.Size = UDim2.new(1, -4, 0, 26) ib.BackgroundColor3 = Color3.fromRGB(34, 38, 50) ib.Text = "  " .. isl[1] ib.TextColor3 = Color3.fromRGB(230, 235, 245) ib.Font = Enum.Font.Gotham ib.TextSize = 11 ib.TextXAlignment = Enum.TextXAlignment.Left Instance.new("UICorner", ib).CornerRadius = UDim.new(0, 6)
-ib.MouseButton1Click:Connect(function() Hub.Config.AutoFarm = false farmBtnRef.BackgroundColor3 = Color3.fromRGB(36, 40, 52) farmBtnRef.Text = "Auto Farm Quái Gần: TẮT" StatusText("Đang bay tới " .. isl[1]) FlyTo(CFrame.new(isl[2]), function() StatusText("Đã đến " .. isl[1]) end) end)
+local function NewBtn(page,text,col,cb) local b=Instance.new("TextButton",page) b.Size=UDim2.new(1,-4,0,28) b.BackgroundColor3=col or Color3.fromRGB(35,85,175) b.Text=text b.TextColor3=Color3.new(1,1,1) b.Font=Enum.Font.GothamBold b.TextSize=11 Instance.new("UICorner",b).CornerRadius=UDim.new(0,6) b.MouseButton1Click:Connect(cb) return b end
+local tFarm,bFarm=NewTab("⚔️ Farm Chính") local tEvent=NewTab("🎄 Sự Kiện") local tItem=NewTab("💎 Săn Đồ & ESP") local tStat=NewTab("📊 Chỉ Số") local tTele=NewTab("🗺️ Dịch Chuyển") local tMisc=NewTab("⚙️ Tiện Ích")
+tFarm.Visible=true bFarm.BackgroundColor3=Color3.fromRGB(0,145,235) bFarm.TextColor3=Color3.new(1,1,1)
+NewToggle(tFarm,"Auto Farm Quái Gần Nhất",false,function(v) Hub.Cfg.AutoFarm=v if not v then StopTw() end end,true)
+NewToggle(tFarm,"Auto Farm Boss Gần Nhất",false,function(v) Hub.Cfg.AutoBoss=v if not v then StopTw() end end,true)
+NewToggle(tFarm,"Gom Quái (Bring Mobs)",true,function(v) Hub.Cfg.BringMobs=v end)
+NewToggle(tFarm,"Đánh Siêu Nhanh (Fast Attack)",true,function(v) Hub.Cfg.FastAttack=v end)
+NewToggle(tFarm,"Tự Bật Haki Vũ Trang",true,function(v) Hub.Cfg.AutoHaki=v end)
+NewToggle(tFarm,"Tự Bật Haki Quan Sát",false,function(v) Hub.Cfg.AutoKen=v end)
+local wList,wI={"Melee","Sword","Blox Fruit"},1
+local wBtn=NewBtn(tFarm,"Vũ Khí: Melee (Bấm để đổi)",Color3.fromRGB(40,100,190),function() wI=(wI%#wList)+1 Hub.Cfg.Weapon=wList[wI] wBtn.Text="Vũ Khí: "..Hub.Cfg.Weapon.." (Bấm để đổi)" end)
+NewToggle(tEvent,"Auto Nhặt Hộp Quà Sự Kiện",false,function(v) Hub.Cfg.AutoEventGift=v if not v then StopTw() end end,true)
+NewToggle(tEvent,"Auto Farm Quái Sự Kiện (Kẹo)",false,function(v) Hub.Cfg.AutoEventCandy=v if not v then StopTw() end end,true)
+NewBtn(tEvent,"Bay Tới Đảo Kẹo Ngọt (Sea 3)",Color3.fromRGB(180,65,110),function() FlyTo(CFrame.new(-1060,65,-14250),function() SetLog("Đã đến Đảo Kẹo Ngọt!") end) end)
+NewToggle(tItem,"Auto Nhặt Rương (Chest Farm)",false,function(v) Hub.Cfg.AutoChest=v if not v then StopTw() end end,true)
+NewToggle(tItem,"Auto Nhặt Trái Ác Quỷ Rơi",false,function(v) Hub.Cfg.AutoFruit=v if not v then StopTw() end end,true)
+NewToggle(tItem,"ESP Định Vị Người Chơi",false,function(v) Hub.Cfg.EspPlayer=v end)
+NewToggle(tItem,"ESP Định Vị Trái Ác Quỷ",false,function(v) Hub.Cfg.EspFruit=v end)
+NewToggle(tStat,"Tự Động Cộng Điểm",false,function(v) Hub.Cfg.AutoStats=v end)
+NewToggle(tStat,"Cộng Melee (Đấm)",true,function(v) Hub.Cfg.StMelee=v end)
+NewToggle(tStat,"Cộng Defense (Máu)",true,function(v) Hub.Cfg.StDef=v end)
+NewToggle(tStat,"Cộng Sword (Kiếm)",false,function(v) Hub.Cfg.StSword=v end)
+NewToggle(tStat,"Cộng Blox Fruit (Trái)",false,function(v) Hub.Cfg.StFruit=v end)
+for _,isl in ipairs(Islands) do NewBtn(tTele,isl[1],Color3.fromRGB(30,35,48),function() for _,fn in ipairs(ResetToggles) do fn() end SetLog("Đang bay tới "..isl[1]) FlyTo(CFrame.new(isl[2]),function() SetLog("Đã đến "..isl[1]) end) end) end
+NewToggle(tMisc,"Bật Chỉnh Tốc Độ / Nhảy Cao",false,function(v) Hub.Cfg.CustomMove=v end)
+NewBtn(tMisc,"Tăng Tốc Độ Chạy (+20)",Color3.fromRGB(35,95,165),function() Hub.Cfg.WalkSpeed=math.min(Hub.Cfg.WalkSpeed+20,150) SetLog("Tốc độ: "..Hub.Cfg.WalkSpeed) end)
+NewBtn(tMisc,"Giảm Lag Tối Đa (Fix Lag)",Color3.fromRGB(45,135,90),function() pcall(function() for _,v in ipairs(workspace:GetDescendants()) do if v:IsA("BasePart") then v.Material=Enum.Material.SmoothPlastic elseif v:IsA("ParticleEmitter") or v:IsA("Trail") then v.Enabled=false end end end) SetLog("Đã bật Giảm Lag!") end)
+NewBtn(tMisc,"Đổi Server Mới (Hop Server)",Color3.fromRGB(165,105,35),function() SetLog("Đang tìm server khác...") pcall(function() TeleportService:Teleport(game.PlaceId,LP) end) end)
+StopBtn.MouseButton1Click:Connect(function() for _,fn in ipairs(ResetToggles) do fn() end StopTw() SetLog("ĐÃ DỪNG TOÀN BỘ HOẠT ĐỘNG!") end)
+CloseBtn.MouseButton1Click:Connect(function() Hub.Running=false StopTw() EspFolder:Destroy() for _,c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end sg:Destroy() end)
 end
-local eventBtnRef = AddToggle(pEvent, "Tự Động Cày Sự Kiện", false, function(v) Hub.Config.AutoEvent = v if not v then StopTween() StatusText("Đã tắt Auto Sự Kiện") end end)
-local evNote = Instance.new("TextLabel", pEvent) evNote.Size = UDim2.new(1, -4, 0, 50) evNote.BackgroundColor3 = Color3.fromRGB(30, 34, 45) evNote.Text = "Khung Sự Kiện đã sẵn sàng!\nĐại ca nói tên Event là Cdev nhét logic vào đây." evNote.TextColor3 = Color3.fromRGB(180, 190, 210) evNote.Font = Enum.Font.Gotham evNote.TextSize = 11 evNote.TextWrapped = true Instance.new("UICorner", evNote).CornerRadius = UDim.new(0, 6)
-StopAllBtn.MouseButton1Click:Connect(function() Hub.Config.AutoFarm = false Hub.Config.AutoEvent = false farmBtnRef.BackgroundColor3 = Color3.fromRGB(36, 40, 52) farmBtnRef.Text = "Auto Farm Quái Gần: TẮT" eventBtnRef.BackgroundColor3 = Color3.fromRGB(36, 40, 52) eventBtnRef.Text = "Tự Động Cày Sự Kiện: TẮT" StopTween() StatusText("ĐÃ DỪNG TOÀN BỘ HOẠT ĐỘNG!") end)
-CloseBtn.MouseButton1Click:Connect(function() Hub.Running = false StopTween() for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end sg:Destroy() end)
-end
-pcall(BuildHubUI)
+pcall(BuildUI)
